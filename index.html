@@ -47,7 +47,10 @@
   .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;color:var(--muted);margin-bottom:10px}
   .legend span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px;vertical-align:-2px;border:1px solid var(--line)}
   .legend .lw::before{background:#fff}.legend .lo::before{background:var(--gray-row)}.legend .lf::before{background:var(--amber)}
-  .head,.row{display:grid;grid-template-columns:120px 180px repeat(4,88px) 1fr;gap:8px;align-items:center}
+  .head,.row{display:grid;grid-template-columns:116px 200px repeat(4,84px) 1fr;gap:8px;align-items:center}
+  .badge{grid-column:span 2;display:none;align-items:center;justify-content:center;text-align:center;min-height:48px;border-radius:10px;background:var(--gray-row);color:var(--muted);font-weight:700;font-size:.8rem;border:2px dashed var(--line);padding:2px 6px;line-height:1.15}
+  .row.half-m .badge-am,.row.half-t .badge-pm{display:flex}
+  .row.half-m .tw.am,.row.half-t .tw.pm{display:none !important}
   .head{font-size:.75rem;color:var(--muted);font-weight:700;text-transform:uppercase;padding:0 10px 6px;letter-spacing:.02em}
   .row{padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:#fff}
   .row.off{background:var(--gray-row)}
@@ -81,8 +84,9 @@
     .std .wide{grid-column:1 / -1}
     .head{display:none}
     .row{grid-template-columns:1fr 1fr 1fr 1fr;padding:12px}
-    .dia{grid-column:1 / 3}
-    .row select{grid-column:3 / 5}
+    .dia{grid-column:1 / 2;min-width:0}
+    .dia small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .row select{grid-column:2 / 5;min-width:0}
     .row{gap:8px 6px}
     .row .ml{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.68rem}
     .row .tw{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -145,7 +149,7 @@
   <!-- 4. Dias -->
   <section class="card">
     <h2 class="step"><span class="num">4</span> Confira os dias</h2>
-    <p class="hint">Sábados, domingos e feriados nacionais já vêm marcados. Se faltou, tirou férias ou teve atestado, troque na caixa <b>Situação</b> do dia.</p>
+    <p class="hint">Sábados, domingos e feriados nacionais já vêm marcados. Se faltou, tirou férias ou teve atestado, troque na caixa <b>Situação</b> do dia. Atestado e falta podem ser do <b>dia todo</b>, <b>só de manhã</b> ou <b>só à tarde</b>.</p>
     <div class="legend"><span class="lw">Dia de trabalho</span><span class="lo">Fim de semana / ausência</span><span class="lf">Feriado / ponto facultativo</span></div>
     <div class="head" aria-hidden="true"><div>Dia</div><div>Situação</div><div>Entrada</div><div>Saída almoço</div><div>Volta almoço</div><div>Saída</div><div>Local de trabalho</div></div>
     <div id="days"></div>
@@ -153,7 +157,8 @@
       <summary>Precisa de ajuda?</summary>
       <ul>
         <li><b>Horário:</b> digite só os números. <b>8</b> vira 08:00, <b>830</b> vira 08:30, <b>1700</b> vira 17:00.</li>
-        <li><b>Meio período:</b> deixe em branco os horários que não usou.</li>
+        <li><b>Atestado ou falta em um só turno:</b> na Situação, escolha por exemplo "Atestado – manhã". Os horários da manhã somem e você preenche só os da tarde. No PDF, os horários da manhã aparecem como ATESTADO.</li>
+        <li><b>Meio período sem motivo especial:</b> deixe em branco os horários que não usou.</li>
         <li><b>Feriado da cidade:</b> mude a Situação daquele dia para "Feriado".</li>
         <li><b>Imprimir:</b> clique em <b>Baixar PDF</b>, abra o arquivo e mande imprimir. Ou use <b>Abrir para imprimir</b>.</li>
         <li><b>A coluna Assinatura</b> sai em branco no PDF, para assinar à caneta.</li>
@@ -176,6 +181,7 @@
   const KEY = 'folhaPonto.v1';
   const MESES = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
   const SEMANA = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
+  // [valor, texto na caixa, texto no PDF, grupo]
   const SIT = [
     ['trabalho','Trabalhou',''],
     ['sabado','Sábado','SÁBADO'],
@@ -183,12 +189,22 @@
     ['feriado','Feriado','FERIADO'],
     ['facultativo','Ponto facultativo','PONTO FACULTATIVO'],
     ['ferias','Férias','FÉRIAS'],
-    ['atestado','Atestado','ATESTADO'],
-    ['falta','Falta','FALTA'],
     ['folga','Folga','FOLGA'],
+    ['atestado','Atestado – dia todo','ATESTADO','Atestado'],
+    ['atestado_m','Atestado – manhã','ATESTADO','Atestado'],
+    ['atestado_t','Atestado – tarde','ATESTADO','Atestado'],
+    ['falta','Falta – dia todo','FALTA','Falta'],
+    ['falta_m','Falta – manhã','FALTA','Falta'],
+    ['falta_t','Falta – tarde','FALTA','Falta'],
   ];
   const SIT_PDF = Object.fromEntries(SIT.map(s => [s[0], s[2]]));
   const AMBER = new Set(['feriado','facultativo']);
+  // ausência em um só turno: m = manhã (t1,t2), t = tarde (t3,t4)
+  const HALF = {
+    atestado_m: { side: 'm', txt: 'ATESTADO' }, atestado_t: { side: 't', txt: 'ATESTADO' },
+    falta_m: { side: 'm', txt: 'FALTA' }, falta_t: { side: 't', txt: 'FALTA' },
+  };
+  const isWork = s => s === 'trabalho' || !!HALF[s];
 
   // ---------- estado ----------
   let S;
@@ -312,11 +328,18 @@
       const day = mo.days[d], wd = new Date(Y, M, d).getDay(), h = H[`${M}-${d}`];
       const row = document.createElement('div');
       row.className = 'row'; row.dataset.d = d;
-      const opts = SIT.map(([v, l]) => `<option value="${v}"${v === day.s ? ' selected' : ''}>${l}</option>`).join('');
+      let opts = '', grp = null;
+      SIT.forEach(([v, l, , g]) => {
+        if ((g || null) !== grp) { if (grp) opts += '</optgroup>'; if (g) opts += `<optgroup label="${g}">`; grp = g || null; }
+        opts += `<option value="${v}"${v === day.s ? ' selected' : ''}>${l}</option>`;
+      });
+      if (grp) opts += '</optgroup>';
+      const tw = (k, i) => `<div class="tw ${i < 2 ? 'am' : 'pm'}"><span class="ml">${['Entrada','Almoço','Volta','Saída'][i]}</span><input type="text" class="t" data-k="${k}" inputmode="numeric" maxlength="5" aria-label="${['Entrada manhã','Saída almoço','Volta almoço','Saída tarde'][i]}, dia ${d}" value="${day[k]}"></div>`;
       row.innerHTML = `
         <div class="dia"><b>${String(d).padStart(2, '0')}</b><small>${SEMANA[wd]}</small>${h ? `<span class="tag">${h.type === 'feriado' ? 'Feriado' : 'Ponto facult.'}: ${h.name}</span>` : ''}</div>
         <select aria-label="Situação do dia ${d}">${opts}</select>
-        ${['t1','t2','t3','t4'].map((k, i) => `<div class="tw"><span class="ml">${['Entrada','Almoço','Volta','Saída'][i]}</span><input type="text" class="t" data-k="${k}" inputmode="numeric" maxlength="5" aria-label="${['Entrada manhã','Saída almoço','Volta almoço','Saída tarde'][i]}, dia ${d}" value="${day[k]}"></div>`).join('')}
+        <div class="badge badge-am"></div>${tw('t1', 0)}${tw('t2', 1)}
+        <div class="badge badge-pm"></div>${tw('t3', 2)}${tw('t4', 3)}
         <div class="lw"><span class="ml">Local de trabalho</span><input type="text" class="loc" aria-label="Local de trabalho, dia ${d}" value="${esc(day.local)}" placeholder="${esc(S.padrao.local || '')}"></div>
         <div class="offmsg"></div>`;
       const sel = row.querySelector('select');
@@ -331,19 +354,26 @@
   }
   function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
   function isIncomplete(day) {
+    const half = HALF[day.s];
+    if (half) return half.side === 'm' ? (!day.t3 || !day.t4) : (!day.t1 || !day.t2);
     if (day.s !== 'trabalho') return false;
     return !day.t1 || !day.t4; // precisa ao menos entrada e saída final
   }
   function paintRow(row, day) {
-    row.classList.toggle('off', day.s !== 'trabalho' && !AMBER.has(day.s));
+    const work = isWork(day.s), half = HALF[day.s];
+    row.classList.toggle('off', !work && !AMBER.has(day.s));
     row.classList.toggle('fer', AMBER.has(day.s));
-    row.classList.toggle('incomplete', isIncomplete(day) && (day.t1 || day.t2 || day.t3 || day.t4) !== '' ? true : false);
-    row.querySelector('.offmsg').textContent = day.s === 'trabalho' ? '' : `No PDF vai aparecer: ${SIT_PDF[day.s]}`;
-    row.querySelector('.offmsg').style.display = day.s === 'trabalho' ? 'none' : '';
+    row.classList.toggle('half-m', !!half && half.side === 'm');
+    row.classList.toggle('half-t', !!half && half.side === 't');
+    row.querySelector('.badge-am').textContent = half && half.side === 'm' ? `${half.txt} de manhã` : '';
+    row.querySelector('.badge-pm').textContent = half && half.side === 't' ? `${half.txt} à tarde` : '';
+    row.classList.toggle('incomplete', isIncomplete(day) && !!(day.t1 || day.t2 || day.t3 || day.t4));
+    row.querySelector('.offmsg').textContent = work ? '' : `No PDF vai aparecer: ${SIT_PDF[day.s]}`;
+    row.querySelector('.offmsg').style.display = work ? 'none' : '';
   }
   function updateStatus() {
     const mo = month();
-    const work = Object.entries(mo.days).filter(([, x]) => x.s === 'trabalho');
+    const work = Object.entries(mo.days).filter(([, x]) => isWork(x.s));
     const done = work.filter(([, x]) => !isIncomplete(x));
     const miss = work.filter(([, x]) => isIncomplete(x)).map(([d]) => d);
     $('status').innerHTML = miss.length === 0
@@ -359,9 +389,16 @@
     const p = S.padrao;
     if (!p.t1 && !p.t2 && !p.t3 && !p.t4) { alert('Primeiro digite o seu horário de costume nas caixas acima.'); $('p1').focus(); return; }
     const mo = month();
-    const filled = Object.values(mo.days).filter(x => x.s === 'trabalho' && (x.t1 || x.t2 || x.t3 || x.t4));
+    const filled = Object.values(mo.days).filter(x => isWork(x.s) && (x.t1 || x.t2 || x.t3 || x.t4));
     if (filled.length && !confirm('Alguns dias já têm horário. Quer trocar todos pelo horário de costume?')) return;
-    Object.values(mo.days).forEach(x => { if (x.s === 'trabalho') { x.t1 = p.t1; x.t2 = p.t2; x.t3 = p.t3; x.t4 = p.t4; x.local = p.local || ''; } });
+    Object.values(mo.days).forEach(x => {
+      if (!isWork(x.s)) return;
+      const half = HALF[x.s];
+      const am = !half || half.side === 't', pm = !half || half.side === 'm';
+      x.t1 = am ? p.t1 : ''; x.t2 = am ? p.t2 : '';
+      x.t3 = pm ? p.t3 : ''; x.t4 = pm ? p.t4 : '';
+      x.local = p.local || '';
+    });
     save(); renderDays();
   };
   $('clearMonth').onclick = () => {
@@ -450,8 +487,17 @@
       if (d > nd) continue;
       text(String(d) + '.', cx(0), base, 9, false, 'center');
       const x = mo.days[d];
-      if (x.s === 'trabalho') {
-        ['t1', 't2', 't3', 't4'].forEach((k, i) => text(x[k], cx(i + 1), base, 9.5, false, 'center'));
+      if (isWork(x.s)) {
+        const half = HALF[x.s], rowTop = T + HEAD + RH * (d - 1);
+        // junta duas colunas de horário numa célula só, com o motivo da ausência
+        const merged = (i, s) => {
+          ops.push(`1 g ${(xs[i + 1] - 1).toFixed(2)} ${Y_(rowTop + RH - 0.5)} 2 ${(RH - 1).toFixed(2)} re f 0 g`);
+          text(s, (xs[i] + xs[i + 2]) / 2, base, 8, true, 'center', widths[i] + widths[i + 1] - 6);
+        };
+        if (half && half.side === 'm') merged(1, half.txt);
+        else ['t1', 't2'].forEach((k, i) => text(x[k], cx(i + 1), base, 9.5, false, 'center'));
+        if (half && half.side === 't') merged(3, half.txt);
+        else ['t3', 't4'].forEach((k, i) => text(x[k], cx(i + 3), base, 9.5, false, 'center'));
         text((x.local || '').toUpperCase(), cx(5), base, 8.5, true, 'center', cw(5));
       } else {
         text(SIT_PDF[x.s], cx(5), base, 8.5, true, 'center', cw(5));
